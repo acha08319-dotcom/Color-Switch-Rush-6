@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#050214">
+<meta name="description" content="Color Switch Rush — fall through spinning gates, match the colors, chain the multiplier.">
+<title>Color Switch Rush</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #050214;
+    color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  #game {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    cursor: pointer;
+  }
+
+  /* ===== HUD ===== */
+  #hud {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    padding: env(safe-area-inset-top, 16px) 20px 0;
+    pointer-events: none;
+    z-index: 10;
+    display: none;
+  }
+  #hud.visible { display: block; }
+  /* Reserve space for the sound button so BEST doesn't collide */
+  @media (min-width: 380px) {
+    #hud { padding-right: 64px; }
+  }
+  .hud-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .hud-block {
+    display: flex;
+    flex-direction: column;
+    min-width: 64px;
+  }
+  .hud-block.left { align-items: flex-start; }
+  .hud-block.center { align-items: center; flex: 1; }
+  .hud-block.right { align-items: flex-end; }
+  .hud-label {
+    font-size: 10px;
+    letter-spacing: 2.5px;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.45);
+    font-weight: 700;
+  }
+  .hud-value {
+    font-size: 30px;
+    font-weight: 900;
+    letter-spacing: 0.5px;
+    margin-top: 2px;
+    line-height: 1;
+    text-shadow: 0 0 14px currentColor;
+    font-variant-numeric: tabular-nums;
+  }
+  #score-value { color: #fff; }
+  #multiplier-value { color: #ffcc00; font-size: 24px; transition: transform 0.2s ease; }
+  #multiplier-value.bump { transform: scale(1.35); }
+  #best-value { color: #00ccff; }
+
+  /* Current-color pill */
+  .color-pill {
+    margin: 14px auto 0;
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    box-shadow: 0 0 24px currentColor, inset 0 0 12px rgba(255,255,255,0.3);
+    transition: background 0.12s ease, color 0.12s ease, transform 0.12s ease;
+    transform: scale(1);
+  }
+  .color-pill.bump { transform: scale(1.15); }
+
+  /* ===== OVERLAYS ===== */
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    background:
+      radial-gradient(ellipse 80% 70% at 50% 50%, rgba(20,8,55,0.55), rgba(5,2,20,0.97)),
+      linear-gradient(180deg, rgba(255,51,102,0.05), rgba(0,204,255,0.05));
+    z-index: 20;
+    text-align: center;
+    padding: 24px;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  .overlay.hidden { display: none; }
+
+  .overlay h1 {
+    font-size: clamp(38px, 11vw, 76px);
+    font-weight: 900;
+    letter-spacing: 3px;
+    line-height: 0.95;
+    background: linear-gradient(135deg, #ff3366 0%, #ffcc00 35%, #00ff88 70%, #00ccff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    margin-bottom: 10px;
+    text-shadow: 0 0 40px rgba(255, 51, 102, 0.35);
+    animation: titleFloat 4s ease-in-out infinite;
+  }
+  .overlay h1 small {
+    display: block;
+    font-size: 0.5em;
+    letter-spacing: 8px;
+    margin-top: 4px;
+  }
+  @keyframes titleFloat {
+    0%, 100% { transform: translateY(0) scale(1); filter: brightness(1); }
+    50% { transform: translateY(-6px) scale(1.02); filter: brightness(1.15); }
+  }
+
+  .tagline {
+    font-size: clamp(14px, 3.5vw, 18px);
+    color: rgba(255,255,255,0.7);
+    margin-bottom: 28px;
+    letter-spacing: 1.5px;
+    font-weight: 500;
+  }
+
+  .color-preview {
+    display: flex;
+    gap: 14px;
+    margin: 8px 0 28px;
+  }
+  .color-dot {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    box-shadow: 0 0 18px currentColor, inset 0 0 8px rgba(255,255,255,0.25);
+    animation: dotPulse 2s ease-in-out infinite;
+  }
+  .color-dot:nth-child(1) { animation-delay: 0s; }
+  .color-dot:nth-child(2) { animation-delay: 0.2s; }
+  .color-dot:nth-child(3) { animation-delay: 0.4s; }
+  .color-dot:nth-child(4) { animation-delay: 0.6s; }
+  @keyframes dotPulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.12); }
+  }
+
+  .stats {
+    display: flex;
+    gap: clamp(14px, 4vw, 32px);
+    margin: 12px 0 28px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .stat-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 90px;
+  }
+  .stat-label {
+    font-size: 11px;
+    letter-spacing: 2.5px;
+    text-transform: uppercase;
+    color: rgba(255,255,255,0.5);
+    margin-bottom: 6px;
+    font-weight: 700;
+  }
+  .stat-value {
+    font-size: clamp(28px, 7vw, 40px);
+    font-weight: 900;
+    color: #fff;
+    line-height: 1;
+    text-shadow: 0 0 18px currentColor;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-value.score { color: #fff; }
+  .stat-value.multi { color: #ffcc00; }
+  .stat-value.best { color: #00ccff; }
+
+  .cta {
+    margin-top: 14px;
+    font-size: clamp(16px, 4vw, 20px);
+    color: rgba(255,255,255,0.85);
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    font-weight: 800;
+    animation: ctaPulse 1.5s ease-in-out infinite;
+  }
+  .cta .play-icon {
+    display: inline-block;
+    margin-right: 8px;
+    color: #ffcc00;
+    text-shadow: 0 0 12px #ffcc00;
+  }
+  @keyframes ctaPulse {
+    0%, 100% { opacity: 0.55; transform: scale(0.98); }
+    50% { opacity: 1; transform: scale(1.03); }
+  }
+
+  .new-record {
+    color: #ffcc00;
+    font-weight: 900;
+    font-size: 18px;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    margin-bottom: 18px;
+    text-shadow: 0 0 24px #ffcc00;
+    animation: recordShine 0.9s ease-in-out infinite;
+  }
+  @keyframes recordShine {
+    0%, 100% { opacity: 0.9; transform: scale(1); letter-spacing: 4px; }
+    50% { opacity: 1; transform: scale(1.05); letter-spacing: 6px; }
+  }
+
+  .instructions {
+    margin-top: 18px;
+    color: rgba(255,255,255,0.4);
+    font-size: 12px;
+    letter-spacing: 1.5px;
+    line-height: 1.5;
+  }
+
+  /* Sound toggle */
+  .sound-btn {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    z-index: 30;
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 50%;
+    width: 40px;
+    height: 40px;
+    color: #fff;
+    cursor: pointer;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.2s;
+  }
+  .sound-btn:hover { background: rgba(255,255,255,0.15); }
+
+  /* Responsive: hide color pill on tiny screens for more play area */
+  @media (max-height: 540px) {
+    .color-pill { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<!-- Sound toggle -->
+<button id="soundBtn" class="sound-btn" aria-label="Toggle sound">🔊</button>
+
+<!-- HUD -->
+<div id="hud">
+  <div class="hud-row">
+    <div class="hud-block left">
+      <div class="hud-label">Score</div>
+      <div class="hud-value" id="score-value">0</div>
+    </div>
+    <div class="hud-block center">
+      <div class="hud-label">Multiplier</div>
+      <div class="hud-value" id="multiplier-value">×1</div>
+      <div class="color-pill" id="color-pill" style="background:#ff3366;color:#ff3366;"></div>
+    </div>
+    <div class="hud-block right">
+      <div class="hud-label">Best</div>
+      <div class="hud-value" id="best-value">0</div>
+    </div>
+  </div>
+</div>
+
+<!-- TITLE -->
+<div class="overlay" id="menu">
+  <h1>COLOR SWITCH<small>RUSH</small></h1>
+  <div class="tagline">Match the color. Don't crash.</div>
+  <div class="color-preview">
+    <div class="color-dot" style="background:#ff3366;color:#ff3366;"></div>
+    <div class="color-dot" style="background:#00ccff;color:#00ccff;"></div>
+    <div class="color-dot" style="background:#00ff88;color:#00ff88;"></div>
+    <div class="color-dot" style="background:#ffcc00;color:#ffcc00;"></div>
+  </div>
+  <div class="cta"><span class="play-icon">▶</span>TAP TO START</div>
+  <div class="instructions">tap anywhere · click · spacebar<br/>chain passes to multiply your score</div>
+</div>
+
+<!-- GAMEOVER -->
+<div class="overlay hidden" id="gameover">
+  <div id="newRecord" class="new-record" style="display:none;">★ NEW RECORD ★</div>
+  <h1 style="font-size: clamp(30px, 8vw, 54px);">CRASHED</h1>
+  <div class="stats">
+    <div class="stat-block">
+      <div class="stat-label">Score</div>
+      <div class="stat-value score" id="final-score">0</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-label">Streak</div>
+      <div class="stat-value multi" id="final-streak">0</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-label">Best</div>
+      <div class="stat-value best" id="final-best">0</div>
+    </div>
+  </div>
+  <div class="cta"><span class="play-icon">▶</span>TAP TO RETRY</div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ===========================================================
+  // CONFIG
+  // ===========================================================
+  const COLORS = [
+    { name: 'pink',   hex: '#ff3366', glow: 'rgba(255, 51, 102, 0.55)' },
+    { name: 'cyan',   hex: '#00ccff', glow: 'rgba(0, 204, 255, 0.55)' },
+    { name: 'green',  hex: '#00ff88', glow: 'rgba(0, 255, 136, 0.55)' },
+    { name: 'yellow', hex: '#ffcc00', glow: 'rgba(255, 204, 0, 0.55)' }
+  ];
+  const QUAD = Math.PI / 2;       // each color sector spans 90°
+  const TAU  = Math.PI * 2;
+
+  const CFG = {
+    ballRadius:        14,
+    initialFallSpeed:  210,       // px / sec
+    fallBoostPerGate:  0.6,       // px/sec added per gate passed
+    maxFallSpeed:      460,
+    initialRotSpeed:   0.55,      // rad / sec
+    rotSpeedGain:      0.022,     // rad/sec added per gate passed
+    maxRotSpeed:       3.1,
+    gateSpacing:       230,
+    firstGateOffset:   320,       // first gate below ball (px)
+    gateRadius:        92,
+    gateThickness:     18,
+    gapAngularSize:    Math.PI * 0.46, // 82.8° — wide, readable; leaves ~3.6° stub on each side of the gap (visible color marker for required ball color)
+    ballScreenYRatio:  0.38       // ball sits 38% from top
+  };
+
+  // ===========================================================
+  // STATE
+  // ===========================================================
+  const STATE = { TITLE: 'TITLE', PLAY: 'PLAY', CRASHING: 'CRASHING', GAMEOVER: 'GAMEOVER' };
+  let state = STATE.TITLE;
+
+  let highScore = parseInt(localStorage.getItem('csr_highscore_v1') || '0', 10);
+  let soundEnabled = localStorage.getItem('csr_sound') !== 'off';
+
+  // Canvas
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, DPR = 1;
+
+  // World
+  let ball = null;
+  let gates = [];
+  let particles = [];
+  let scorePopups = [];
+  let ballTrail = [];
+
+  let worldY = 0;
+  let lastGateWorldY = 0;
+  let score = 0;
+  let streak = 0;
+  let multiplier = 1;
+  let passedThisRun = 0;
+  let fallSpeed = CFG.initialFallSpeed;
+  let rotationSpeed = CFG.initialRotSpeed;
+  let totalTime = 0;
+  let crashTimer = 0;
+
+  let screenShake = 0;
+  let flashAlpha = 0;
+  let comboFlash = 0;
+  let dangerPulse = 0;   // 0..1 — rises when ball color mismatches an approaching gate
+  let gameoverLocked = false;
+
+  // ===========================================================
+  // AUDIO (Web Audio API, fully synthesised)
+  // ===========================================================
+  let audioCtx = null;
+  function getAudio() {
+    if (!audioCtx) {
+      try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+      catch (e) { return null; }
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+  function playTone(freq, dur, type = 'sine', vol = 0.1, sweep = 0) {
+    if (!soundEnabled) return;
+    const ac = getAudio();
+    if (!ac) return;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, ac.currentTime);
+    if (sweep) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freq + sweep), ac.currentTime + dur);
+    }
+    gain.gain.setValueAtTime(0, ac.currentTime);
+    gain.gain.linearRampToValueAtTime(vol, ac.currentTime + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + dur);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start();
+    osc.stop(ac.currentTime + dur + 0.02);
+  }
+  function sfxTap()      { playTone(620, 0.05, 'square', 0.04); }
+  function sfxPass(s)    {
+    const f = 440 * Math.pow(2, Math.min(s, 14) / 12);
+    playTone(f, 0.12, 'triangle', 0.09);
+    setTimeout(() => playTone(f * 1.5, 0.08, 'sine', 0.05), 35);
+  }
+  function sfxBigCombo() {
+    playTone(880, 0.18, 'triangle', 0.10);
+    setTimeout(() => playTone(1320, 0.14, 'triangle', 0.08), 60);
+    setTimeout(() => playTone(1760, 0.20, 'sine', 0.07), 120);
+  }
+  function sfxCrash() {
+    playTone(120, 0.32, 'sawtooth', 0.18, -80);
+    setTimeout(() => playTone(80, 0.4, 'square', 0.12, -40), 30);
+  }
+  function sfxStart()    { playTone(523, 0.08, 'triangle', 0.08); setTimeout(() => playTone(784, 0.10, 'triangle', 0.08), 70); }
+
+  // ===========================================================
+  // RESIZE
+  // ===========================================================
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => setTimeout(resize, 100));
+  resize();
+
+  // ===========================================================
+  // HELPERS
+  // ===========================================================
+  function rand(a, b)  { return a + Math.random() * (b - a); }
+  function randI(a, b) { return Math.floor(rand(a, b + 1)); }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  function ballScreenY() { return H * CFG.ballScreenYRatio; }
+
+  function getRequiredColorIdx(gate) {
+    // gap centered at angle = rotation
+    // 4 quadrants of size π/2
+    let a = ((gate.rotation % TAU) + TAU) % TAU;
+    return Math.floor(a / QUAD) % 4;
+  }
+
+  // ===========================================================
+  // BALL
+  // ===========================================================
+  function createBall() {
+    return {
+      x: W / 2,
+      screenY: ballScreenY(),
+      colorIndex: randI(0, 3),
+      targetColorIndex: 0,
+      colorT: 1,
+      flash: 0
+    };
+  }
+
+  // ===========================================================
+  // GATE
+  // ===========================================================
+  function createGate(worldYVal, rot) {
+    return {
+      worldY: worldYVal,
+      rotation: rot,
+      passed: false,
+      // Slight per-gate radius variation for visual interest
+      radius: CFG.gateRadius + rand(-4, 4)
+    };
+  }
+
+  function spawnInitialGates() {
+    gates = [];
+    lastGateWorldY = ball.screenY + CFG.firstGateOffset;
+    for (let i = 0; i < 8; i++) spawnNextGate();
+  }
+  function spawnNextGate() {
+    const y = lastGateWorldY + CFG.gateSpacing + rand(-22, 22);
+    lastGateWorldY = y;
+    const initialRot = rand(0, TAU);
+    gates.push(createGate(y, initialRot));
+  }
+  function cullGates() {
+    const cutoff = worldY - H * 0.6;
+    if (gates.length > 0 && gates[0].worldY < cutoff) {
+      gates.shift();
+    }
+  }
+
+  // ===========================================================
+  // PARTICLES & POPUPS
+  // ===========================================================
+  function emitPassBurst(gate, colorIdx) {
+    const sx = W / 2;
+    const sy = ball.screenY;
+    const c = COLORS[colorIdx];
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * TAU + Math.random() * 0.3;
+      const sp = rand(110, 280);
+      particles.push({
+        x: sx, y: sy,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        life: 1,
+        colorIdx,
+        size: rand(2, 5)
+      });
+    }
+    // Ring sparkle
+    for (let i = 0; i < 10; i++) {
+      const a = Math.random() * TAU;
+      const sp = rand(180, 320);
+      particles.push({
+        x: sx, y: sy,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        life: 1.2,
+        colorIdx,
+        size: rand(1, 3)
+      });
+    }
+  }
+  function emitCrashBurst(colorIdx) {
+    const sx = W / 2;
+    const sy = ball.screenY;
+    for (let i = 0; i < 50; i++) {
+      const a = Math.random() * TAU;
+      const sp = rand(60, 360);
+      particles.push({
+        x: sx, y: sy,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        life: 1.4,
+        colorIdx,
+        size: rand(2, 6)
+      });
+    }
+    // White sparks too
+    for (let i = 0; i < 16; i++) {
+      const a = Math.random() * TAU;
+      const sp = rand(120, 280);
+      particles.push({
+        x: sx, y: sy,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp,
+        life: 1.0,
+        colorIdx: -1, // special: white
+        size: rand(1, 3)
+      });
+    }
+  }
+
+  function pushScorePopup(text, colorIdx) {
+    scorePopups.push({
+      x: W / 2,
+      y: ball.screenY - 30,
+      text,
+      colorIdx,
+      life: 1
+    });
+  }
+
+  // ===========================================================
+  // GAME FLOW
+  // ===========================================================
+  function startGame() {
+    state = STATE.PLAY;
+    ball = createBall();
+    gates = [];
+    particles = [];
+    scorePopups = [];
+    ballTrail = [];
+
+    worldY = 0;
+    score = 0;
+    streak = 0;
+    multiplier = 1;
+    passedThisRun = 0;
+    fallSpeed = CFG.initialFallSpeed;
+    rotationSpeed = CFG.initialRotSpeed;
+    screenShake = 0;
+    flashAlpha = 0;
+    comboFlash = 0;
+    crashTimer = 0;
+
+    spawnInitialGates();
+    updateHUD();
+    showHUD(true);
+    hideMenu();
+    hideGameOver();
+    refreshColorPill();
+    sfxStart();
+  }
+
+  function crash() {
+    if (state !== STATE.PLAY) return;
+    state = STATE.CRASHING;
+    crashTimer = 0.55; // seconds of crash animation before gameover UI
+    emitCrashBurst(ball.colorIndex);
+    flashAlpha = 0.7;
+    screenShake = 22;
+    sfxCrash();
+    // Final-score popup
+    pushScorePopup('×' + multiplier, ball.colorIndex);
+  }
+
+  function endGame() {
+    state = STATE.GAMEOVER;
+    gameoverLocked = true;
+    setTimeout(() => { gameoverLocked = false; }, 700);
+
+    let isNewRecord = false;
+    if (score > highScore) {
+      highScore = score;
+      localStorage.setItem('csr_highscore_v1', String(highScore));
+      isNewRecord = true;
+    }
+    document.getElementById('final-score').textContent = score;
+    document.getElementById('final-streak').textContent = streak;
+    document.getElementById('final-best').textContent = highScore;
+    const recEl = document.getElementById('newRecord');
+    recEl.style.display = isNewRecord ? 'block' : 'none';
+    if (isNewRecord) sfxBigCombo();
+    showHUD(true);
+    updateHUD();
+    showGameOver();
+  }
+
+  function cycleColor() {
+    if (state !== STATE.PLAY || !ball) return;
+    const next = (ball.targetColorIndex + 1) % 4; // cycle target so repeated taps keep going
+    ball.colorIndex = (ball.colorIndex + 1) % 4;
+    ball.targetColorIndex = ball.colorIndex;
+    ball.colorT = 0;
+    ball.flash = 1;
+    refreshColorPill();
+    pillEl.classList.remove('bump');
+    // force reflow to retrigger
+    void pillEl.offsetWidth;
+    pillEl.classList.add('bump');
+    setTimeout(() => pillEl.classList.remove('bump'), 140);
+    sfxTap();
+  }
+
+  // ===========================================================
+  // INPUT
+  // ===========================================================
+  // We listen on window/document so taps land even when overlays (menu, gameover)
+  // sit on top of the canvas. The sound button handles its own click via stopPropagation.
+  function onPointer(e) {
+    if (e && e.target && e.target.closest && e.target.closest('.sound-btn')) return;
+    if (e && e.cancelable) e.preventDefault();
+    if (state === STATE.TITLE) {
+      startGame();
+    } else if (state === STATE.PLAY) {
+      cycleColor();
+    } else if (state === STATE.GAMEOVER && !gameoverLocked) {
+      startGame();
+    }
+    // CRASHING: ignore taps — let the death animation play out
+  }
+  window.addEventListener('pointerdown', onPointer, { passive: false });
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' || e.code === 'Enter' || e.code === 'ArrowUp') {
+      e.preventDefault();
+      onPointer(e);
+    }
+  });
+
+  // Sound toggle
+  const soundBtn = document.getElementById('soundBtn');
+  function refreshSoundBtn() {
+    soundBtn.textContent = soundEnabled ? '🔊' : '🔇';
+  }
+  soundBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    soundEnabled = !soundEnabled;
+    localStorage.setItem('csr_sound', soundEnabled ? 'on' : 'off');
+    refreshSoundBtn();
+    if (soundEnabled) { getAudio(); sfxTap(); }
+  });
+  refreshSoundBtn();
+
+  // ===========================================================
+  // HUD HOOKS
+  // ===========================================================
+  const hudEl = document.getElementById('hud');
+  const scoreEl = document.getElementById('score-value');
+  const multEl  = document.getElementById('multiplier-value');
+  const bestEl  = document.getElementById('best-value');
+  const pillEl  = document.getElementById('color-pill');
+  const menuEl  = document.getElementById('menu');
+  const gameoverEl = document.getElementById('gameover');
+
+  function showHUD(v) {
+    hudEl.classList.toggle('visible', !!v);
+  }
+  function showMenu()  { menuEl.classList.remove('hidden'); }
+  function hideMenu()  { menuEl.classList.add('hidden'); }
+  function showGameOver() { gameoverEl.classList.remove('hidden'); }
+  function hideGameOver() { gameoverEl.classList.add('hidden'); }
+  function updateHUD() {
+    scoreEl.textContent = score;
+    multEl.textContent  = '×' + multiplier;
+    bestEl.textContent  = highScore;
+  }
+  function refreshColorPill() {
+    if (!ball) return;
+    const c = COLORS[ball.colorIndex];
+    pillEl.style.background = c.hex;
+    pillEl.style.color = c.hex;
+  }
+  function bumpMultiplier() {
+    multEl.classList.remove('bump');
+    void multEl.offsetWidth;
+    multEl.classList.add('bump');
+    setTimeout(() => multEl.classList.remove('bump'), 200);
+  }
+
+  // ===========================================================
+  // UPDATE
+  // ===========================================================
+  function update(dt) {
+    totalTime += dt;
+
+    if (state === STATE.PLAY) {
+      // Scroll world
+      worldY += fallSpeed * dt;
+
+      // Smooth color flash decay
+      ball.flash = Math.max(0, ball.flash - dt * 4);
+
+      // Trail
+      ballTrail.push({
+        x: ball.x,
+        y: ball.screenY,
+        colorIndex: ball.colorIndex,
+        life: 1
+      });
+      if (ballTrail.length > 24) ballTrail.shift();
+      for (const t of ballTrail) t.life -= dt * 4;
+      ballTrail = ballTrail.filter(t => t.life > 0);
+
+      // Update gates
+      for (const g of gates) {
+        g.rotation += rotationSpeed * dt;
+        if (g.rotation > TAU) g.rotation -= TAU;
+        if (g.rotation < 0)  g.rotation += TAU;
+      }
+
+      // Collision check: gates whose Y just crossed ball Y
+      const by = ball.screenY;
+      const tol = CFG.ballRadius + CFG.gateThickness;
+      for (const g of gates) {
+        if (g.passed) continue;
+        const sy = by + (g.worldY - worldY);
+        // Danger pulse: when the next unpassed gate is approaching and colors don't match
+        // (within ~2.5 gate spacings below, hasn't been crossed yet)
+        if (!g._dangerChecked && sy > 0 && sy < by + 260) {
+          const req = getRequiredColorIdx(g);
+          if (ball.colorIndex !== req) {
+            dangerPulse = Math.min(1, dangerPulse + 0.06);
+          }
+          g._dangerChecked = true;
+        }
+        if (Math.abs(sy - by) <= tol && g.worldY <= worldY + CFG.ballRadius) {
+          // Crossing event
+          const req = getRequiredColorIdx(g);
+          if (ball.colorIndex === req) {
+            g.passed = true;
+            streak++;
+            multiplier = streak;
+            const points = 10 * multiplier;
+            score += points;
+            passedThisRun++;
+            flashAlpha = Math.max(flashAlpha, 0.25);
+            comboFlash = 1;
+            emitPassBurst(g, req);
+            pushScorePopup('+' + points, req);
+            if (streak > 0 && streak % 5 === 0) {
+              pushScorePopup('×' + multiplier + ' STREAK!', req);
+              sfxBigCombo();
+            } else {
+              sfxPass(streak);
+            }
+            updateHUD();
+            bumpMultiplier();
+          } else {
+            crash();
+            break;
+          }
+        }
+      }
+
+      // Difficulty ramp
+      rotationSpeed = Math.min(CFG.maxRotSpeed, CFG.initialRotSpeed + passedThisRun * CFG.rotSpeedGain);
+      fallSpeed = Math.min(CFG.maxFallSpeed, CFG.initialFallSpeed + passedThisRun * CFG.fallBoostPerGate);
+
+      // Spawn ahead
+      const lastGate = gates[gates.length - 1];
+      if (!lastGate || (lastGate.worldY - worldY) < H * 1.4) spawnNextGate();
+
+      // Cull
+      cullGates();
+    }
+
+    if (state === STATE.CRASHING) {
+      crashTimer -= dt;
+      if (crashTimer <= 0) endGame();
+    }
+
+    // Particles / popups (any state)
+    for (const p of particles) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 360 * dt; // gravity
+      p.vx *= 0.985;
+      p.life -= dt * 1.4;
+    }
+    particles = particles.filter(p => p.life > 0);
+
+    for (const sp of scorePopups) {
+      sp.y -= 40 * dt;
+      sp.life -= dt * 1.2;
+    }
+    scorePopups = scorePopups.filter(sp => sp.life > 0);
+
+    // Effect decay
+    screenShake *= 0.9;
+    flashAlpha *= 0.92;
+    comboFlash *= 0.94;
+    dangerPulse *= 0.93;
+    if (dangerPulse < 0.005) dangerPulse = 0;
+  }
+
+  // ===========================================================
+  // RENDER
+  // ===========================================================
+  function render() {
+    // Base background
+    ctx.fillStyle = '#050214';
+    ctx.fillRect(0, 0, W, H);
+
+    // Vignette gradient
+    const grad = ctx.createRadialGradient(W/2, H/2, 0, W/2, H/2, Math.max(W, H) * 0.75);
+    grad.addColorStop(0, '#160838');
+    grad.addColorStop(1, '#050214');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Animated grid for depth
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.035)';
+    ctx.lineWidth = 1;
+    const gridStep = 36;
+    for (let y = 0; y < H; y += gridStep) {
+      const o = ((y + worldY * 0.35) % H + H) % H;
+      ctx.beginPath(); ctx.moveTo(0, o); ctx.lineTo(W, o); ctx.stroke();
+    }
+    for (let x = 0; x < W; x += gridStep) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    }
+    ctx.restore();
+
+    // Shake
+    const shakeX = screenShake > 0.1 ? rand(-1, 1) * screenShake : 0;
+    const shakeY = screenShake > 0.1 ? rand(-1, 1) * screenShake : 0;
+    ctx.save();
+    ctx.translate(shakeX, shakeY);
+
+    // Title screen ambient: rotating mini gates (decorative)
+    if (state === STATE.TITLE) {
+      drawTitleDemo();
+    }
+
+    // Game gates
+    if (state === STATE.PLAY || state === STATE.CRASHING || state === STATE.GAMEOVER && gates.length) {
+      for (const g of gates) drawGate(g);
+    }
+
+    // Ball trail
+    for (let i = 0; i < ballTrail.length; i++) {
+      const t = ballTrail[i];
+      const c = COLORS[t.colorIndex];
+      ctx.save();
+      ctx.globalAlpha = clamp(t.life, 0, 1) * 0.42;
+      ctx.fillStyle = c.hex;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, CFG.ballRadius * clamp(t.life, 0, 1) * 0.7, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Ball
+    if (state === STATE.PLAY || state === STATE.CRASHING || state === STATE.GAMEOVER) {
+      if (ball) drawBall();
+    }
+
+    // Particles
+    for (const p of particles) {
+      ctx.save();
+      ctx.globalAlpha = clamp(p.life, 0, 1);
+      if (p.colorIdx === -1) {
+        ctx.fillStyle = '#fff';
+        ctx.shadowColor = '#fff';
+      } else {
+        ctx.fillStyle = COLORS[p.colorIdx].hex;
+        ctx.shadowColor = COLORS[p.colorIdx].hex;
+      }
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * (p.life + 0.2), 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Score popups
+    for (const sp of scorePopups) {
+      ctx.save();
+      ctx.globalAlpha = clamp(sp.life, 0, 1);
+      const c = COLORS[sp.colorIdx] || { hex: '#fff' };
+      ctx.fillStyle = c.hex;
+      ctx.shadowColor = c.hex;
+      ctx.shadowBlur = 18;
+      ctx.font = '900 28px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(sp.text, sp.x, sp.y);
+      ctx.restore();
+    }
+
+    ctx.restore(); // end shake
+
+    // Flash overlay (top-most)
+    if (flashAlpha > 0.01) {
+      ctx.fillStyle = `rgba(255, 51, 102, ${clamp(flashAlpha, 0, 1)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Combo glow around ball area
+    if (comboFlash > 0.05) {
+      const g = ctx.createRadialGradient(W/2, ballScreenY(), 0, W/2, ballScreenY(), 240);
+      g.addColorStop(0, `rgba(255, 204, 0, ${comboFlash * 0.35})`);
+      g.addColorStop(1, 'rgba(255, 204, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  function drawBall() {
+    const c = COLORS[ball.colorIndex];
+    const r = CFG.ballRadius;
+    const x = ball.x;
+    const y = ball.screenY;
+
+    // Outer glow ring
+    ctx.save();
+    ctx.shadowColor = c.hex;
+    ctx.shadowBlur = 28;
+    ctx.fillStyle = c.hex;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    // Inner highlight
+    ctx.save();
+    const hg = ctx.createRadialGradient(x - r*0.35, y - r*0.35, 0, x, y, r);
+    hg.addColorStop(0, 'rgba(255,255,255,0.85)');
+    hg.addColorStop(0.45, 'rgba(255,255,255,0.18)');
+    hg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = hg;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+
+    // Outer rim
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x, y, r + 0.5, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+
+    // Tap-flash ring
+    if (ball.flash > 0.05) {
+      ctx.save();
+      ctx.globalAlpha = ball.flash * 0.8;
+      ctx.strokeStyle = c.hex;
+      ctx.lineWidth = 3;
+      ctx.shadowColor = c.hex;
+      ctx.shadowBlur = 20;
+      ctx.beginPath();
+      ctx.arc(x, y, r + 8 * (1 - ball.flash), 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Danger pulse — rings of red around the ball when an approaching gate's color doesn't match
+    if (dangerPulse > 0.05) {
+      const pulse = (Math.sin(totalTime * 8) + 1) * 0.5;
+      ctx.save();
+      ctx.globalAlpha = dangerPulse * 0.8;
+      ctx.strokeStyle = '#ff3366';
+      ctx.shadowColor = '#ff3366';
+      ctx.shadowBlur = 22;
+      ctx.lineWidth = 2.5;
+      // Double ring expanding outward
+      const t = (totalTime * 0.7) % 1;
+      ctx.beginPath();
+      ctx.arc(x, y, r + 12 + t * 18, 0, TAU);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y, r + 12 + ((t + 0.5) % 1) * 18, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawArcSector(cx, cy, rIn, rOut, aStart, aEnd, fill) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, rOut, aStart, aEnd);
+    ctx.arc(cx, cy, rIn, aEnd, aStart, true);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+
+  function drawGate(g) {
+    const sy = ballScreenY() + (g.worldY - worldY);
+    if (sy < -160 || sy > H + 160) return;
+
+    const cx = W / 2;
+    const cy = sy;
+    const r = g.radius;
+    const rIn = r - CFG.gateThickness;
+    const rot = g.rotation;
+    const req = getRequiredColorIdx(g);
+
+    for (let i = 0; i < 4; i++) {
+      // Each quadrant spans 90°; sectorStart for quadrant i in absolute angle:
+      const sectorStart = i * QUAD + rot;
+      const sectorEnd   = sectorStart + QUAD;
+      const color = COLORS[i];
+
+      ctx.save();
+      ctx.shadowColor = color.hex;
+      ctx.shadowBlur = (i === req) ? 14 : 22;
+
+      if (i === req) {
+        // Draw the full sector except for the notch (gap)
+        const mid = sectorStart + QUAD / 2;
+        const notchHalf = CFG.gapAngularSize / 2;
+        const a1 = sectorStart;
+        const a2 = mid - notchHalf;
+        const a3 = mid + notchHalf;
+        const a4 = sectorEnd;
+        drawArcSector(cx, cy, rIn, r, a1, a2, color.hex);
+        drawArcSector(cx, cy, rIn, r, a3, a4, color.hex);
+      } else {
+        drawArcSector(cx, cy, rIn, r, sectorStart, sectorEnd, color.hex);
+      }
+      ctx.restore();
+    }
+
+    // "Required color" indicator: small triangular pip at the gap center,
+    // drawn just inside the ring so the player can see it from far away.
+    const gapMid = rot; // gap is centered at rotation angle
+    const pipDist = rIn - 6;
+    const pipX = cx + Math.cos(gapMid) * pipDist;
+    const pipY = cy + Math.sin(gapMid) * pipDist;
+    ctx.save();
+    ctx.translate(pipX, pipY);
+    ctx.rotate(gapMid + Math.PI / 2);
+    const reqCol = COLORS[req];
+    ctx.fillStyle = reqCol.hex;
+    ctx.shadowColor = reqCol.hex;
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    ctx.moveTo(0, -7);
+    ctx.lineTo(6, 5);
+    ctx.lineTo(-6, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Center disc (small) — gives depth
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, rIn - 4, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawTitleDemo() {
+    // Decorative rotating gates in background of title screen
+    const cx = W / 2;
+    const cy = H * 0.78;
+    const t = totalTime;
+    // Two concentric rotating rings, half-opacity
+    ctx.save();
+    ctx.translate(cx, cy);
+    const angles = [t * 0.6, -t * 0.85];
+    const radii  = [Math.min(W, H) * 0.28, Math.min(W, H) * 0.18];
+    for (let rI = 0; rI < radii.length; rI++) {
+      const r = radii[rI];
+      ctx.save();
+      ctx.rotate(angles[rI]);
+      ctx.globalAlpha = 0.35;
+      for (let i = 0; i < 4; i++) {
+        const c = COLORS[i];
+        const ss = i * QUAD;
+        const se = ss + QUAD;
+        ctx.shadowColor = c.hex;
+        ctx.shadowBlur = 16;
+        drawArcSector(0, 0, r - 6, r, ss, se, c.hex);
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  // ===========================================================
+  // MAIN LOOP
+  // ===========================================================
+  let lastT = performance.now();
+  function loop(now) {
+    const dt = Math.min((now - lastT) / 1000, 1 / 30);
+    lastT = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Prime HUD on first load
+  ball = null; // no ball until game starts
+  score = 0; streak = 0; multiplier = 1;
+  updateHUD();
+  bestEl.textContent = highScore;
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
